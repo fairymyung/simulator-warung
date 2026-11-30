@@ -61,7 +61,7 @@ td input{width:70px;text-align:right}
 <label>Penarikan dibatasi saldo<input id="floor" type="checkbox" style="width:auto"></label>
 </div>
 <table id="items"></table>
-<p class="note">Jalur A = agen (harian, kena plafon). Jalur S = sales (hanya dibatasi kas), datang tiap "interval" hari mulai hari ke-0. Stok di tabel dipakai sebagai stok awal simulasi 28 hari dan stok pagi pada langkah 2.</p>
+<p class="note">Jalur A = agen (harian, kena plafon). Jalur S = sales (hanya dibatasi kas), datang tiap "interval" hari mulai hari ke-0. Stok di tabel dipakai sebagai stok awal simulasi 28 hari, dan sebagai stok pagi pada langkah 2 bila kotak "Stok contoh Tabel 3.3" tidak dicentang.</p>
 </section>
 
 <section>
@@ -70,6 +70,7 @@ td input{width:70px;text-align:right}
 <label>Algoritma<select id="alg"><option value="FIFO">FIFO (antrean ulang)</option><option value="Priority">Priority</option><option value="EDF" selected>EDF</option></select></label>
 <label>Hari<select id="dow"></select></label>
 <label>Sales datang?<input id="sales" type="checkbox" style="width:auto"></label>
+<label>Stok contoh Tabel 3.3<input id="ex" type="checkbox" checked style="width:auto"></label>
 <button class="go" id="bPlan">Hitung hari ini</button>
 </div>
 <div id="planOut"></div>
@@ -191,6 +192,7 @@ buildItems();$("skn").querySelector('[data-s="D"]').click();
 
 function doPlan(){
  const it=readItems(),P=readP(),dow=+$("dow").value,sales=$("sales").checked;
+ if($("ex").checked){const EX={"Rokok (agen)":10,"Kopi":12,"Minyak goreng":1,"Mi instan":10,"Telur":6,"Gula 1/4 kg":2};it.forEach(x=>{if(x.name in EX)x.stock=EX[x.name]})}
  const lim=Math.min(P.cap,P.cash);
  const out={};
  ALGOS.forEach(a=>{
@@ -200,7 +202,7 @@ function doPlan(){
  let h=`<table><tr><th>#</th><th>Barang</th><th>Butuh</th><th>Dibeli</th><th>Biaya</th><th>Status</th></tr>`+
  r.rows.map((x,k)=>`<tr><td>${k+1}</td><td>${it[x.i].name}</td><td>${x.need}</td><td>${x.q}</td><td>${f(x.cost)}</td>
  <td class="${x.q>=x.need?"ok":x.q>0?"":"bad"}">${x.q>=x.need?"terbeli":x.q>0?"sebagian":"tidak terbeli"}</td></tr>`).join("")+`</table>
- <p class="note">Total belanja ${f(r.spent)} (plafon agen ${f(P.cap,0)}, kas ${f(P.cash,0)}). Hari simulasi: ${DAYS[dow]}.</p>
+ <p class="note">Total belanja ${f(r.spent)} (plafon agen ${f(P.cap,0)}, kas ${f(P.cash,0)}). Hari simulasi: ${DAYS[dow]}.${$("ex").checked?" Memakai stok contoh Tabel 3.3 pada artikel (bukan stok di tabel parameter).":""}</p>
  <h2 style="margin-top:14px">Grafik Gantt versi warung</h2>
  <p class="note">Sumbu mendatar = rupiah kumulatif (bukan waktu). Teal = barang wajib, kuning = bukan wajib, arsir merah = bagian yang tidak terbeli, garis putus-putus = batas min(plafon, kas). Garis batas tepat hanya untuk barang jalur agen; jalur sales tidak kena plafon.</p><div class="gantt">`;
  const total=Math.max(...Object.values(out).map(o=>o.rows.reduce((s,x)=>s+x.full,0)),lim)||1;
@@ -215,7 +217,7 @@ function doPlan(){
  }
  $("planOut").innerHTML=h+"</div>";
 }
-$("bPlan").onclick=doPlan;doPlan();
+$("bPlan").onclick=doPlan;$("ex").onchange=doPlan;doPlan();
 
 function table(R,it){
  const A=ALGOS,cols=A.length+1;

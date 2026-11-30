@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulator Urutan Belanja Warung</title>
+<style>
+:root{--bg:#eef2f1;--card:#fff;--ink:#1b2b2a;--mute:#5d6f6d;--line:#d3dcdb;--teal:#0f6b6b;--red:#b3261e;--amber:#c98a12}
+@media (prefers-color-scheme:dark){:root{--bg:#121a19;--card:#1b2625;--ink:#e6efee;--mute:#9bb0ad;--line:#2f3f3d;--teal:#4fb3ae;--red:#ef7b73;--amber:#e0a93a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 14px 60px;display:grid;gap:16px}
+h1{font-size:1.5rem;margin:0}h2{font-size:1.1rem;margin:0 0 10px}
+.sub,.note{color:var(--mute);font-size:.85rem;margin:4px 0 0}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;overflow-x:auto}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px}
+label{display:grid;gap:2px;font-size:.8rem;color:var(--mute)}
+input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px 6px;width:100%}
+.p input{width:90px}
+button{font:inherit;cursor:pointer;border:1px solid var(--teal);background:transparent;color:var(--teal);border-radius:4px;padding:6px 12px}
+button.on,button.go{background:var(--teal);color:var(--bg)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{padding:4px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td input{width:70px;text-align:right}
+.ok{color:var(--teal)}.bad{color:var(--red)}
+.gantt{display:grid;gap:8px;margin:10px 0;min-width:560px}
+.g{display:grid;grid-template-columns:140px 1fr;align-items:center;gap:8px}
+.track{position:relative;height:28px;background:var(--bg);border-radius:3px}
+.blk{position:absolute;top:0;height:100%;border-right:1px solid var(--card);overflow:hidden;font-size:.72rem;color:#fff}
+.blk span{position:absolute;left:3px;top:5px;white-space:nowrap;z-index:1;text-shadow:0 0 2px #000}
+.blk i{position:absolute;left:0;top:0;height:100%;background:var(--amber);overflow:hidden}
+.blk i{font-style:normal}
+.blk i span{text-shadow:0 0 2px #000}
+#planOut th:nth-child(2),#planOut td:nth-child(2){text-align:left}
+.blk.w i{background:var(--teal)}
+.blk b{position:absolute;right:0;top:0;height:100%;background:repeating-linear-gradient(135deg,rgba(179,38,30,.55) 0 2px,transparent 2px 6px);overflow:hidden}
+.blk b span{color:var(--ink);font-weight:600;text-shadow:0 0 2px var(--bg),0 0 2px var(--bg),0 0 3px var(--bg),0 0 3px var(--bg)}
+@media (prefers-color-scheme:dark){.blk b{background:repeating-linear-gradient(135deg,rgba(239,123,115,.55) 0 2px,transparent 2px 6px)}}
+.lim{position:absolute;top:-4px;bottom:-4px;border-left:2px dashed var(--red);z-index:2}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Simulator Urutan Belanja Warung</h1>
+<p class="sub">Membandingkan FIFO (antrean ulang), Priority, dan EDF saat modal belanja harian terbatas. Uang dalam ribu rupiah. Data bawaan adalah parameter sintetis dari wawancara dan asumsi, bukan data penjualan nyata.</p>
+</header>
+
+<section>
+<h2>1. Parameter</h2>
+<div class="row" id="skn"></div>
+<div class="row p">
+<label>Kas awal<input id="cash" type="number" value="400"></label>
+<label>Plafon agen/hari<input id="cap" type="number" value="150"></label>
+<label>Penarikan kas/hari<input id="draw" type="number" value="25"></label>
+<label>Ambang kandidat (hari)<input id="thr" type="number" value="2" step="0.5"></label>
+<label>Target stok agen (hari)<input id="H" type="number" value="4"></label>
+<label>Faktor akhir pekan<input id="wk" type="number" value="1.3" step="0.1"></label>
+<label>Penarikan dibatasi saldo<input id="floor" type="checkbox" style="width:auto"></label>
+</div>
+<table id="items"></table>
+<p class="note">Jalur A = agen (harian, kena plafon). Jalur S = sales (hanya dibatasi kas), datang tiap "interval" hari mulai hari ke-0. Stok di tabel dipakai sebagai stok awal simulasi 28 hari dan stok pagi pada langkah 2.</p>
+</section>
+
+<section>
+<h2>2. Urutan belanja satu hari</h2>
+<div class="row">
+<label>Algoritma<select id="alg"><option value="FIFO">FIFO (antrean ulang)</option><option value="Priority">Priority</option><option value="EDF" selected>EDF</option></select></label>
+<label>Hari<select id="dow"></select></label>
+<label>Sales datang?<input id="sales" type="checkbox" style="width:auto"></label>
+<button class="go" id="bPlan">Hitung hari ini</button>
+</div>
+<div id="planOut"></div>
+</section>
+
+<section>
+<h2>3. Simulasi 28 hari</h2>
+<div class="row">
+<label>Pengulangan<input id="n" type="number" value="200" min="2" style="width:90px"></label>
+<button class="go" id="bRun">Jalankan 3 algoritma</button>
+<button id="bRef">Uji acuan (modal tak terbatas)</button>
+</div>
+<div id="runOut"></div>
+</section>
+</main>
+
+<script>
+//ENGINE
+const DEF=[
+["Rokok (agen)",14,7,22,24,1,"A",0],["Rokok (sales)",6,1,22,24,1,"S",7],["Gas",12,1.2,17,20,1,"S",7],
+["Kopi",60,10,1.7,2,1,"A",0],["Minyak goreng",4,1,21.5,24,1,"A",0],["Mi instan",17,8,3,3.5,1,"A",0],
+["Telur",16,8,1.8,2,1,"A",0],["Gula 1/4 kg",4,2,4.4,5.5,0,"A",0],["Es krim",40,3,5,6.5,0,"S",14],
+["Roti",6,3,2,3,0,"S",7],["Kerupuk",40,12,1,1.5,0,"S",7]
+].map(a=>({name:a[0],stock:a[1],rate:a[2],buy:a[3],sell:a[4],wajib:a[5],lane:a[6],interval:a[7]}));
+const SKN={A:[500,25],B:[350,25],C:[250,25],D:[150,25],E:[500,75]};
+const ALGOS=["FIFO","Priority","EDF"];
+const NAME={FIFO:"FIFO (antrean ulang)",Priority:"Priority",EDF:"EDF"};
+const DAYS=["Senin","Selasa","Rabu","Kamis","Jumat","Sabtu","Minggu"];
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function poisson(l,r){const L=Math.exp(-l);let k=0,p=1;do{k++;p*=r()}while(p>L);return k-1}
+function genDemand(seed,it,wk){const r=mulberry32(seed),d=[];for(let t=0;t<28;t++){d.push(it.map(x=>poisson(x.rate*(t%7>=5?wk:1),r)))}return d}
+function fc(x,t,H,wk){let s=0;for(let k=0;k<H;k++)s+=x.rate*((t+k)%7>=5?wk:1);return s}
+const prof=x=>(x.sell-x.buy)*x.rate;
+
+// Satu hari belanja. Mengubah stock, seq, ctr.
+function plan(it,stock,seq,ctr,P,algo,t,salesDay,cash){
+ const c=[];
+ it.forEach((x,i)=>{
+  const cand=x.lane==="A"?(stock[i]<=P.thr*x.rate||seq[i]!=null):salesDay(i);
+  if(!cand)return;
+  const H=x.lane==="A"?P.H:Math.max(1,x.interval);
+  const need=Math.ceil(fc(x,t,H,P.wk)-1e-9)-stock[i];
+  if(need<=0){seq[i]=null;return}
+  if(seq[i]==null)seq[i]=++ctr.n;
+  c.push({i,need,d:stock[i]/x.rate});
+ });
+ c.sort((a,b)=>{
+  if(algo==="FIFO")return seq[a.i]-seq[b.i]||a.i-b.i;
+  if(algo==="EDF")return a.d-b.d||a.i-b.i;
+  return (it[b.i].wajib-it[a.i].wajib)||(prof(it[b.i])-prof(it[a.i]))||a.i-b.i;
+ });
+ let spent=0,ag=0;const rows=[];
+ for(const {i,need} of c){
+  const x=it[i];let lim=cash-spent;
+  if(x.lane==="A")lim=Math.min(lim,P.cap-ag);
+  lim=Math.max(0,lim);
+  const q=Math.min(need,Math.floor(lim/x.buy+1e-9)),cost=q*x.buy;
+  spent+=cost;if(x.lane==="A")ag+=cost;stock[i]+=q;
+  rows.push({i,need,q,cost,full:need*x.buy});
+  if(q>=need||x.lane==="S")seq[i]=null;else if(q>0)seq[i]=++ctr.n;
+ }
+ return {rows,spent};
+}
+
+function sim(it,P,algo,dem){
+ const stock=it.map(x=>x.stock),seq=it.map(()=>null),ctr={n:0};
+ let cash=P.cash;const m={wajib:0,all:0,lost:0,profit:0,end:0,neg:0,days:it.map(()=>0)};
+ for(let t=0;t<28;t++){
+  const {spent}=plan(it,stock,seq,ctr,P,algo,t,i=>it[i].interval>0&&t%it[i].interval===0,cash);
+  cash-=spent;let rev=0;
+  it.forEach((x,i)=>{
+   const d=dem[t][i],s=Math.min(stock[i],d);
+   if(d>s){m.all++;m.days[i]++;if(x.wajib)m.wajib++;m.lost+=(d-s)*(x.sell-x.buy)}
+   stock[i]-=s;rev+=s*x.sell;m.profit+=s*(x.sell-x.buy);
+  });
+  cash+=rev-P.draw;if(P.floor&&cash<0)cash=0;if(cash<0)m.neg++;
+ }
+ m.end=cash+it.reduce((a,x,i)=>a+stock[i]*x.buy,0);
+ return m;
+}
+
+function stat(a){const n=a.length,mu=a.reduce((p,q)=>p+q,0)/n;
+ const sd=Math.sqrt(a.reduce((p,q)=>p+(q-mu)**2,0)/(n-1));return {mu,ci:1.96*sd/Math.sqrt(n)}}
+
+function runAll(it,P,n){
+ const A=ALGOS,R={};A.forEach(a=>R[a]=[]);
+ for(let s=0;s<n;s++){const dem=genDemand(s,it,P.wk);A.forEach(a=>R[a].push(sim(it,P,a,dem)))}
+ return R;
+}
+//ENDENGINE
+
+// ===== UI =====
+const $=id=>document.getElementById(id);
+const f=(v,d=1)=>v.toLocaleString("id-ID",{minimumFractionDigits:d,maximumFractionDigits:d});
+function buildItems(){
+ $("items").innerHTML="<tr><th>Barang</th><th>Stok</th><th>Laju/hari</th><th>H. beli</th><th>H. jual</th><th>Wajib</th><th>Jalur</th><th>Interval</th></tr>"+
+ DEF.map((x,i)=>`<tr><td>${x.name}</td>`+["stock","rate","buy","sell"].map(k=>`<td><input type="number" step="any" data-i="${i}" data-k="${k}" value="${x[k]}"></td>`).join("")+
+ `<td><input type="checkbox" data-i="${i}" data-k="wajib" ${x.wajib?"checked":""} style="width:auto"></td>
+ <td><select data-i="${i}" data-k="lane" style="width:60px"><option ${x.lane==="A"?"selected":""}>A</option><option ${x.lane==="S"?"selected":""}>S</option></select></td>
+ <td><input type="number" data-i="${i}" data-k="interval" value="${x.interval}"></td></tr>`).join("");
+}
+function readItems(){
+ const it=DEF.map(x=>({...x}));
+ document.querySelectorAll("#items [data-k]").forEach(e=>{
+  const x=it[+e.dataset.i],k=e.dataset.k;
+  x[k]=k==="wajib"?(e.checked?1:0):k==="lane"?e.value:parseFloat(e.value)||0;
+ });
+ return it;
+}
+function readP(){return {cash:+$("cash").value,cap:+$("cap").value,draw:+$("draw").value,thr:+$("thr").value,H:+$("H").value,wk:+$("wk").value,floor:$("floor").checked}}
+
+$("skn").innerHTML=Object.keys(SKN).map(k=>`<button data-s="${k}">${k} (${SKN[k][0]}/${SKN[k][1]})</button>`).join("");
+$("skn").onclick=e=>{const k=e.target.dataset.s;if(!k)return;
+ $("cap").value=SKN[k][0];$("draw").value=SKN[k][1];
+ document.querySelectorAll("#skn button").forEach(b=>b.classList.toggle("on",b.dataset.s===k))};
+$("dow").innerHTML=DAYS.map((d,i)=>`<option value="${i}">${d}</option>`).join("");
+buildItems();$("skn").querySelector('[data-s="D"]').click();
+
+function doPlan(){
+ const it=readItems(),P=readP(),dow=+$("dow").value,sales=$("sales").checked;
+ const lim=Math.min(P.cap,P.cash);
+ const out={};
+ ALGOS.forEach(a=>{
+  out[a]=plan(it,it.map(x=>x.stock),it.map(()=>null),{n:0},P,a,dow,()=>sales,P.cash);
+ });
+ const sel=$("alg").value,r=out[sel];
+ let h=`<table><tr><th>#</th><th>Barang</th><th>Butuh</th><th>Dibeli</th><th>Biaya</th><th>Status</th></tr>`+
+ r.rows.map((x,k)=>`<tr><td>${k+1}</td><td>${it[x.i].name}</td><td>${x.need}</td><td>${x.q}</td><td>${f(x.cost)}</td>
+ <td class="${x.q>=x.need?"ok":x.q>0?"":"bad"}">${x.q>=x.need?"terbeli":x.q>0?"sebagian":"tidak terbeli"}</td></tr>`).join("")+`</table>
+ <p class="note">Total belanja ${f(r.spent)} (plafon agen ${f(P.cap,0)}, kas ${f(P.cash,0)}). Hari simulasi: ${DAYS[dow]}.</p>
+ <h2 style="margin-top:14px">Grafik Gantt versi warung</h2>
+ <p class="note">Sumbu mendatar = rupiah kumulatif (bukan waktu). Teal = barang wajib, kuning = bukan wajib, arsir merah = bagian yang tidak terbeli, garis putus-putus = batas min(plafon, kas). Garis batas tepat hanya untuk barang jalur agen; jalur sales tidak kena plafon.</p><div class="gantt">`;
+ const total=Math.max(...Object.values(out).map(o=>o.rows.reduce((s,x)=>s+x.full,0)),lim)||1;
+ for(const a of ALGOS){
+  let cum=0,bl="";
+  for(const x of out[a].rows){
+   const l=cum/total*100,w=x.full/total*100,done=x.full?x.cost/x.full*100:0,lab=it[x.i].name.split(" ")[0];
+   bl+=`<div class="blk ${it[x.i].wajib?"w":""}" style="left:${l}%;width:${w}%" title="${it[x.i].name}"><i style="width:${done}%"><span>${lab}</span></i><b style="left:${done}%;width:${100-done}%">${done<100?`<span style="left:calc(3px - ${(done/(100-done)*100).toFixed(3)}%)">${lab}</span>`:""}</b></div>`;
+   cum+=x.full;
+  }
+  h+=`<div class="g"><strong>${NAME[a]}</strong><div class="track">${bl}<div class="lim" style="left:${Math.min(100,lim/total*100)}%"></div></div></div>`;
+ }
+ $("planOut").innerHTML=h+"</div>";
+}
+$("bPlan").onclick=doPlan;doPlan();
+
+function table(R,it){
+ const A=ALGOS,cols=A.length+1;
+ const M=[["Laba hilang karena kosong","lost"],["Laba terealisasi","profit"],["Kas + nilai stok akhir","end"],["Barang wajib kosong (kejadian)","wajib"],["Semua barang kosong (hari-barang)","all"],["Hari kas negatif (dari 28)","neg"]];
+ let h="<table><tr><th>Ukuran</th>"+A.map(a=>`<th>${NAME[a]}</th>`).join("")+"</tr>";
+ for(const [lab,k] of M){h+=`<tr><td>${lab}</td>`+A.map(a=>{const s=stat(R[a].map(m=>m[k]));return `<td>${f(s.mu)} ± ${f(s.ci)}</td>`}).join("")+"</tr>"}
+ const diffs=(key,lab)=>{
+  h+=`<tr><th colspan="${cols}">Selisih berpasangan ${lab} terhadap EDF (95%); positif = EDF lebih baik</th></tr>`;
+  for(const a of A.filter(x=>x!=="EDF")){
+   const s=stat(R[a].map((m,i)=>m[key]-R.EDF[i][key])),lo=s.mu-s.ci,hi=s.mu+s.ci;
+   const v=lo>0?"EDF lebih baik":hi<0?NAME[a]+" lebih baik":"tidak nyata";
+   h+=`<tr><td>${NAME[a]} − EDF</td><td colspan="${cols-1}" style="text-align:right">${f(s.mu)} (${f(lo)} sampai ${f(hi)}) → ${v}</td></tr>`}
+ };
+ diffs("lost","laba hilang");diffs("wajib","barang wajib kosong");
+ h+=`<tr><th colspan="${cols}">Hari kosong per barang (rata-rata dalam 28 hari)</th></tr>`;
+ it.forEach((x,i)=>{h+=`<tr><td>${x.name}</td>`+A.map(a=>`<td>${f(R[a].reduce((s,m)=>s+m.days[i],0)/R[a].length)}</td>`).join("")+"</tr>"});
+ return h+"</table>";
+}
+$("bRun").onclick=()=>{
+ const it=readItems(),P=readP(),n=Math.max(2,+$("n").value|0);
+ $("runOut").textContent="Menghitung...";
+ setTimeout(()=>{$("runOut").innerHTML=table(runAll(it,P,n),it)+`<p class="note">${n} pengulangan, seed 0 sampai ${n-1}. Permintaan dibangkitkan lebih dulu per seed sehingga ketiga algoritma memakai permintaan yang sama. Selang kepercayaan tidak dikoreksi untuk perbandingan ganda.</p>`},20);
+};
+$("bRef").onclick=()=>{
+ const it=readItems(),P={...readP(),cash:1e9,cap:1e9,draw:0},R=runAll(it,P,+$("n").value|0||200);
+ const v=ALGOS.map(a=>stat(R[a].map(m=>m.wajib)).mu);
+ const same=v.every(x=>Math.abs(x-v[0])<1e-9);
+ $("runOut").innerHTML=`<p><strong class="${same?"ok":"bad"}">${same?"Lolos":"Gagal"}:</strong> barang wajib kosong tanpa batas anggaran = ${ALGOS.map((a,k)=>NAME[a]+" "+f(v[k],2)).join(", ")}. Ketiganya harus identik karena urutan tidak berpengaruh bila uang tak terbatas.</p>`;
+};
+</script>
+</body>
+</html>
